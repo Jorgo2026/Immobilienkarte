@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#183149">
+<title>Georgs Immobilienkarte</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+:root{--navy:#183149;--blue:#2c6ca3;--bg:#f4f6f8;--card:#fff;--line:#dbe2e8;--text:#172532;--muted:#657482;--green:#2d9a61;--yellow:#e2a323;--red:#cf4848}
+*{box-sizing:border-box}html,body{height:100%;margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif;color:var(--text);background:var(--bg)}
+body{overflow:hidden}
+header{height:66px;padding:10px 16px;background:var(--navy);color:#fff;display:flex;align-items:center;justify-content:space-between;gap:10px}
+header h1{font-size:19px;margin:0}header small{display:block;color:#d5e1ea;margin-top:3px}
+#app{display:grid;grid-template-columns:minmax(310px,390px) 1fr;height:calc(100% - 66px)}
+#panel{background:#fff;border-right:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
+#filters{padding:12px;border-bottom:1px solid var(--line);display:grid;gap:8px}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+input,select,button,textarea{font:inherit;border:1px solid #cbd5de;border-radius:9px;background:#fff;padding:9px}
+button{cursor:pointer}.primary{background:var(--navy);color:white;border-color:var(--navy);font-weight:700}.soft{background:#edf3f7;color:var(--navy)}
+#summary{font-size:12px;color:var(--muted);padding:0 2px}
+#list{overflow:auto;padding:10px;flex:1;-webkit-overflow-scrolling:touch}
+.card{border:1px solid var(--line);border-radius:12px;padding:11px;margin-bottom:9px;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.03)}
+.card:active{transform:scale(.995)}.cardhead{display:flex;justify-content:space-between;gap:8px}.place{font-weight:750;font-size:14px}.fav{border:0;padding:0;background:transparent;font-size:22px;line-height:1}
+.meta{font-size:12px;color:var(--muted);line-height:1.55;margin-top:5px}.price{font-size:15px;font-weight:800;color:var(--text)}
+.pill{display:inline-block;font-size:10px;border-radius:20px;padding:2px 7px;background:#edf2f6;margin-left:4px}
+#map{height:100%;width:100%}
+.legend{background:white;padding:9px 11px;border-radius:9px;box-shadow:0 1px 6px rgba(0,0,0,.25);font-size:11px;line-height:1.7}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px}
+.popup{min-width:245px}.popup h3{font-size:14px;margin:0 0 5px}.popup .big{font-weight:800;font-size:16px}
+.popupgrid{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:8px 0}.popup a{display:block;margin:5px 0;color:#175d93;text-decoration:none;font-weight:600}
+.note{width:100%;min-height:58px;font-size:12px;margin-top:7px}.save{width:100%;margin-top:5px}
+#loading{position:absolute;z-index:1000;top:78px;left:50%;transform:translateX(-50%);background:white;border-radius:10px;padding:10px 14px;box-shadow:0 2px 10px rgba(0,0,0,.25);font-size:12px;display:none}
+@media(max-width:820px){
+ body{overflow:auto}
+ header{height:72px}
+ #app{height:calc(100vh - 72px);display:grid;grid-template-columns:1fr;grid-template-rows:52vh 48vh}
+ #map{grid-row:1}
+ #panel{grid-row:2;border-right:0;border-top:1px solid var(--line)}
+ #filters{padding:8px;gap:6px}
+ input,select,button{padding:8px;font-size:13px}
+ #list{padding:8px}
+}
+</style>
+</head>
+<body>
+<header><div><h1>Immobilienkarte</h1><small>Immowelt-Merkzettel · 70 Angebote</small></div><button id="fit" class="soft">Alle anzeigen</button></header>
+<div id="loading">Standorte werden geladen …</div>
+<div id="app">
+<section id="panel">
+<div id="filters">
+<input id="search" placeholder="Ort oder Postleitzahl suchen">
+<div class="row">
+<select id="mode"><option value="all">Kauf & Miete</option><option>Kauf</option><option>Miete</option></select>
+<select id="favOnly"><option value="all">Alle Angebote</option><option value="fav">Nur Favoriten</option></select>
+</div>
+<div class="row">
+<select id="rooms"><option value="0">Alle Zimmerzahlen</option><option value="1">ab 1 Zimmer</option><option value="2">ab 2 Zimmer</option><option value="3">ab 3 Zimmer</option><option value="4">ab 4 Zimmer</option></select>
+<select id="sort"><option value="priceAsc">Preis aufsteigend</option><option value="priceDesc">Preis absteigend</option><option value="sqmDesc">Fläche absteigend</option><option value="psqmAsc">€/m² aufsteigend</option></select>
+</div>
+<div class="row">
+<input id="maxPrice" type="number" inputmode="numeric" placeholder="Max. Preis in €">
+<input id="minSqm" type="number" inputmode="decimal" placeholder="Mind. Wohnfläche">
+</div>
+<div id="summary"></div>
+</div>
+<div id="list"></div>
+</section>
+<div id="map"></div>
+</div>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+const data=[{"id": 1, "mode": "Miete", "type": "Wohnung zur Miete", "price": 620, "rooms": 2.0, "sqm": 50.0, "location": "Schwaig, Ruhpolding (83324)", "postcode": "83324", "status": "", "price_sqm": 12.4, "query": "Schwaig, Ruhpolding (83324), Deutschland"}, {"id": 2, "mode": "Miete", "type": "Wohnung zur Miete", "price": 348, "rooms": 2.0, "sqm": 57.9, "location": "Simbach, Simbach a.Inn (84359)", "postcode": "84359", "status": "", "price_sqm": 6.01, "query": "Simbach, Simbach a.Inn (84359), Deutschland"}, {"id": 3, "mode": "Miete", "type": "Wohnung zur Miete", "price": 870, "rooms": 3.0, "sqm": 83.0, "location": "Im Bühlöschle 8, Bad Schussenried (88427)", "postcode": "88427", "status": "", "price_sqm": 10.48, "query": "Im Bühlöschle 8, Bad Schussenried (88427), Deutschland"}, {"id": 4, "mode": "Miete", "type": "Wohnung zur Miete", "price": 985, "rooms": 3.0, "sqm": 60.0, "location": "Lagerlechfeld (86836)", "postcode": "86836", "status": "", "price_sqm": 16.42, "query": "Lagerlechfeld (86836), Deutschland"}, {"id": 5, "mode": "Miete", "type": "Wohnung zur Miete", "price": 747, "rooms": 3.0, "sqm": 93.0, "location": "Dorschhausen (86825)", "postcode": "86825", "status": "", "price_sqm": 8.03, "query": "Dorschhausen (86825), Deutschland"}, {"id": 6, "mode": "Miete", "type": "Wohnung zur Miete", "price": 860, "rooms": 3.0, "sqm": 90.0, "location": "Krumbach (86381)", "postcode": "86381", "status": "", "price_sqm": 9.56, "query": "Krumbach (86381), Deutschland"}, {"id": 7, "mode": "Miete", "type": "Wohnung zur Miete", "price": 1025, "rooms": 4.0, "sqm": 85.5, "location": "Ottobeuren (87724)", "postcode": "87724", "status": "", "price_sqm": 11.99, "query": "Ottobeuren (87724), Deutschland"}, {"id": 8, "mode": "Miete", "type": "Wohnung zur Miete", "price": 670, "rooms": 3.0, "sqm": 68.4, "location": "Am Flugfeld 101, Kaufbeuren (87600)", "postcode": "87600", "status": "", "price_sqm": 9.8, "query": "Am Flugfeld 101, Kaufbeuren (87600), Deutschland"}, {"id": 9, "mode": "Miete", "type": "Wohnung zur Miete", "price": 570, "rooms": 2.0, "sqm": 62.0, "location": "Holztraubach, Mallersdorf-Pfaffenberg (84066)", "postcode": "84066", "status": "", "price_sqm": 9.19, "query": "Holztraubach, Mallersdorf-Pfaffenberg (84066), Deutschland"}, {"id": 10, "mode": "Miete", "type": "Wohnung zur Miete", "price": 890, "rooms": 3.0, "sqm": 113.0, "location": "Seelabach, Kronach / Seelabach (96317)", "postcode": "96317", "status": "", "price_sqm": 7.88, "query": "Seelabach, Kronach / Seelabach (96317), Deutschland"}, {"id": 11, "mode": "Kauf", "type": "Wohnung zum Kauf", "price": 165000, "rooms": 2.0, "sqm": 60.6, "location": "Prien, Prien am Chiemsee (83209)", "postcode": "83209", "status": "", "price_sqm": 2721, "query": "Prien, Prien am Chiemsee (83209), Deutschland"}, {"id": 12, "mode": "Miete", "type": "Wohnung zur Miete", "price": 998, "rooms": 2.0, "sqm": 88.0, "location": "PADUAWEG 3, Weißach, Rottach-Egern (83700)", "postcode": "83700", "status": "", "price_sqm": 11.34, "query": "PADUAWEG 3, Weißach, Rottach-Egern (83700), Deutschland"}, {"id": 13, "mode": "Miete", "type": "Wohnung zur Miete", "price": 990, "rooms": 2.0, "sqm": 56.0, "location": "Ringbergstraße 40, Staudach, Rottach-Egern (83700)", "postcode": "83700", "status": "", "price_sqm": 17.68, "query": "Ringbergstraße 40, Staudach, Rottach-Egern (83700), Deutschland"}, {"id": 14, "mode": "Miete", "type": "Wohnung zur Miete", "price": 890, "rooms": 2.0, "sqm": 70.0, "location": "Moosham, Egling / Moosham (82544)", "postcode": "82544", "status": "", "price_sqm": 12.71, "query": "Moosham, Egling / Moosham (82544), Deutschland"}, {"id": 15, "mode": "Miete", "type": "Wohnung zur Miete", "price": 740, "rooms": 2.0, "sqm": 62.0, "location": "Issing, Vilgertshofen / Issing (86946)", "postcode": "86946", "status": "", "price_sqm": 11.94, "query": "Issing, Vilgertshofen / Issing (86946), Deutschland"}, {"id": 16, "mode": "Miete", "type": "Wohnung zur Miete - Erstbezug", "price": 990, "rooms": 3.0, "sqm": 76.0, "location": "Issing, Vilgertshofen / Issing (86946)", "postcode": "86946", "status": "", "price_sqm": 13.03, "query": "Issing, Vilgertshofen / Issing (86946), Deutschland"}, {"id": 17, "mode": "Miete", "type": "Wohnung zur Miete", "price": 610, "rooms": 2.0, "sqm": 47.1, "location": "Grubmühl 12, Lechbruck, Lechbruck am See (86983)", "postcode": "86983", "status": "", "price_sqm": 12.95, "query": "Grubmühl 12, Lechbruck, Lechbruck am See (86983), Deutschland"}, {"id": 18, "mode": "Kauf", "type": "Wohnung zum Kauf", "price": 289500, "rooms": 5.0, "sqm": 100.0, "location": "Kiefersfelden (83088)", "postcode": "83088", "status": "", "price_sqm": 2895, "query": "Kiefersfelden (83088), Deutschland"}, {"id": 19, "mode": "Kauf", "type": "Wohnung zum Kauf", "price": 235000, "rooms": 2.0, "sqm": 48.0, "location": "Bad Aibling (83043)", "postcode": "83043", "status": "", "price_sqm": 4896, "query": "Bad Aibling (83043), Deutschland"}, {"id": 20, "mode": "Kauf", "type": "Wohnung zum Kauf", "price": 235000, "rooms": 2.0, "sqm": 54.0, "location": "West, Rosenheim (83024)", "postcode": "83024", "status": "", "price_sqm": 4352, "query": "West, Rosenheim (83024), Deutschland"}, {"id": 21, "mode": "Kauf", "type": "Wohnung zum Kauf - Neubau · provisionsfrei", "price": 143800, "rooms": 2.0, "sqm": 50.0, "location": "Lutherplatz, Halle (Saale) (06112)", "postcode": "06112", "status": "", "price_sqm": 2850, "query": "Lutherplatz, Halle (Saale) (06112), Deutschland"}, {"id": 22, "mode": "Kauf", "type": "Wohnung zum Kauf", "price": 138411, "rooms": 3.0, "sqm": 71.0, "location": "Innenstadt, Halle (06110)", "postcode": "06110", "status": "", "price_sqm": 1949, "query": "Innenstadt, Halle (06110), Deutschland"}, {"id": 23, "mode": "Kauf", "type": "Wohnung zum Kauf", "price": 129463, "rooms": 3.0, "sqm": 60.5, "location": "Innenstadt, Halle (Saale) (06110)", "postcode": "06110", "status": "", "price_sqm": 2140, "query": "Innenstadt, Halle (Saale) (06110), Deutschland"}, {"id": 24, "mode": "Kauf", "type": "Wohnung zum Kauf", "price": 128700, "rooms": 3.0, "sqm": 65.0, "location": "Bernhardystraße 12, Innenstadt, Halle (Saale) (06110)", "postcode": "06110", "status": "", "price_sqm": 1980, "query": "Bernhardystraße 12, Innenstadt, Halle (Saale) (06110), Deutschland"}, {"id": 25, "mode": "Kauf", "type": "Wohnung zum Kauf", "price": 119900, "rooms": 2.0, "sqm": 59.0, "location": "Innenstadt, Halle (06108)", "postcode": "06108", "status": "", "price_sqm": 2032, "query": "Innenstadt, Halle (06108), Deutschland"}, {"id": 26, "mode": "Kauf", "type": "Wohnung zum Kauf", "price": 85000, "rooms": 2.0, "sqm": 53.5, "location": "Innenstadt, Halle (06110)", "postcode": "06110", "status": "", "price_sqm": 1589, "query": "Innenstadt, Halle (06110), Deutschland"}, {"id": 27, "mode": "Kauf", "type": "Wohnung zum Kauf", "price": 99000, "rooms": 2.0, "sqm": 53.1, "location": "Friedrich-Naumann-Straße 4, West, Rudolstadt (07407)", "postcode": "07407", "status": "", "price_sqm": 1864, "query": "Friedrich-Naumann-Straße 4, West, Rudolstadt (07407), Deutschland"}, {"id": 28, "mode": "Kauf", "type": "Wohnung zum Kauf · provisionsfrei", "price": 97500, "rooms": 3.0, "sqm": 79.4, "location": "Nordhausen (99734)", "postcode": "99734", "status": "", "price_sqm": 1228, "query": "Nordhausen (99734), Deutschland"}, {"id": 29, "mode": "Kauf", "type": "Wohnung zum Kauf", "price": 89990, "rooms": 3.0, "sqm": 75.0, "location": "Zentrum, Rudolstadt (07407)", "postcode": "07407", "status": "", "price_sqm": 1200, "query": "Zentrum, Rudolstadt (07407), Deutschland"}, {"id": 30, "mode": "Kauf", "type": "Maisonette zum Kauf", "price": 89000, "rooms": 4.0, "sqm": 89.0, "location": "Zur Heide 2, Eulau, Naumburg (Saale) (06618)", "postcode": "06618", "status": "", "price_sqm": 1000, "query": "Zur Heide 2, Eulau, Naumburg (Saale) (06618), Deutschland"}, {"id": 31, "mode": "Kauf", "type": "Wohnung zum Kauf", "price": 78000, "rooms": 4.0, "sqm": 75.6, "location": "Mühlhausen, Mühlhausen/Thüringen (99974)", "postcode": "99974", "status": "", "price_sqm": 1031, "query": "Mühlhausen, Mühlhausen/Thüringen (99974), Deutschland"}, {"id": 32, "mode": "Kauf", "type": "Wohnung zum Kauf", "price": 70000, "rooms": 3.0, "sqm": 81.7, "location": "Masserberg (98666)", "postcode": "98666", "status": "", "price_sqm": 857, "query": "Masserberg (98666), Deutschland"}, {"id": 33, "mode": "Kauf", "type": "Wohnung zum Kauf", "price": 69500, "rooms": 2.0, "sqm": 57.0, "location": "Gotha (99867)", "postcode": "99867", "status": "", "price_sqm": 1219, "query": "Gotha (99867), Deutschland"}, {"id": 34, "mode": "Kauf", "type": "Studio zum Kauf", "price": 64750, "rooms": 1.0, "sqm": 61.8, "location": "Felchtaer Straße 34, Mühlhausen, Mühlhausen/Thüringen (99974)", "postcode": "99974", "status": "", "price_sqm": 1048, "query": "Felchtaer Straße 34, Mühlhausen, Mühlhausen/Thüringen (99974), Deutschland"}, {"id": 35, "mode": "Kauf", "type": "Wohnung zum Kauf", "price": 51948, "rooms": 2.0, "sqm": 51.7, "location": "Tambach-Dietharz (99897)", "postcode": "99897", "status": "", "price_sqm": 1004, "query": "Tambach-Dietharz (99897), Deutschland"}, {"id": 36, "mode": "Kauf", "type": "Wohnung zum Kauf · als Kapitalanlage geeignet", "price": 46000, "rooms": 3.0, "sqm": 60.0, "location": "Eptinger Rain 70, Mücheln, Mücheln (Geiseltal) (06249)", "postcode": "06249", "status": "", "price_sqm": 767, "query": "Eptinger Rain 70, Mücheln, Mücheln (Geiseltal) (06249), Deutschland"}, {"id": 37, "mode": "Kauf", "type": "Wohnung zum Kauf", "price": 43000, "rooms": 3.0, "sqm": 58.6, "location": "Arthur-Scheibner-Ring 02, Mücheln, Mücheln (Geiseltal) (06249)", "postcode": "06249", "status": "", "price_sqm": 734, "query": "Arthur-Scheibner-Ring 02, Mücheln, Mücheln (Geiseltal) (06249), Deutschland"}, {"id": 38, "mode": "Kauf", "type": "Wohnung zum Kauf", "price": 42000, "rooms": 2.0, "sqm": 40.7, "location": "Wanfrieder Straße 133, Mühlhausen, Mühlhausen/Thüringen (99974)", "postcode": "99974", "status": "", "price_sqm": 1033, "query": "Wanfrieder Straße 133, Mühlhausen, Mühlhausen/Thüringen (99974), Deutschland"}, {"id": 39, "mode": "Kauf", "type": "Haus zum Kauf", "price": 34000, "rooms": 2.0, "sqm": 43.0, "location": "Schwarzhausen, Waltershausen (99880)", "postcode": "99880", "status": "", "price_sqm": 791, "query": "Schwarzhausen, Waltershausen (99880), Deutschland"}, {"id": 40, "mode": "Miete", "type": "Wohnung zur Miete", "price": 270, "rooms": 2.0, "sqm": 41.9, "location": "Pößneck,Stadt, Pößneck (07381)", "postcode": "07381", "status": "", "price_sqm": 6.44, "query": "Pößneck,Stadt, Pößneck (07381), Deutschland"}, {"id": 41, "mode": "Miete", "type": "Wohnung zur Miete", "price": 750, "rooms": 2.5, "sqm": 75.0, "location": "Ost, Rosenheim (83022)", "postcode": "83022", "status": "", "price_sqm": 10.0, "query": "Ost, Rosenheim (83022), Deutschland"}, {"id": 42, "mode": "Miete", "type": "Wohnung zur Miete", "price": 1065, "rooms": 2.0, "sqm": 71.1, "location": "Ost, Rosenheim (83022)", "postcode": "83022", "status": "", "price_sqm": 14.98, "query": "Ost, Rosenheim (83022), Deutschland"}, {"id": 43, "mode": "Miete", "type": "Wohnung zur Miete", "price": 1050, "rooms": 3.0, "sqm": 110.0, "location": "Altofing, Bad Feilnbach (83075)", "postcode": "83075", "status": "", "price_sqm": 9.55, "query": "Altofing, Bad Feilnbach (83075), Deutschland"}, {"id": 44, "mode": "Miete", "type": "Wohnung zur Miete", "price": 777, "rooms": 3.0, "sqm": 69.5, "location": "Baiern (85625)", "postcode": "85625", "status": "", "price_sqm": 11.18, "query": "Baiern (85625), Deutschland"}, {"id": 45, "mode": "Kauf", "type": "Wohnung zum Kauf", "price": 295000, "rooms": 2.0, "sqm": 73.0, "location": "Bad Feilnbach (83075)", "postcode": "83075", "status": "", "price_sqm": 4041, "query": "Bad Feilnbach (83075), Deutschland"}, {"id": 46, "mode": "Kauf", "type": "Wohnung zum Kauf", "price": 299500, "rooms": 2.0, "sqm": 51.0, "location": "Gmund am Tegernsee (83703)", "postcode": "83703", "status": "", "price_sqm": 5873, "query": "Gmund am Tegernsee (83703), Deutschland"}, {"id": 47, "mode": "Kauf", "type": "Wohnung zum Kauf", "price": 265000, "rooms": 2.0, "sqm": 60.0, "location": "Kiefersfelden (83088)", "postcode": "83088", "status": "", "price_sqm": 4417, "query": "Kiefersfelden (83088), Deutschland"}, {"id": 48, "mode": "Kauf", "type": "Wohnung zum Kauf - Erstbezug", "price": 337244, "rooms": 2.0, "sqm": 56.3, "location": "Achenkirch (6215)", "postcode": "6215", "status": "", "price_sqm": 5988, "query": "Achenkirch (6215), Österreich"}, {"id": 49, "mode": "Kauf", "type": "Wohnung zum Kauf", "price": 259000, "rooms": 2.0, "sqm": 56.1, "location": "Seeshaupt (82402)", "postcode": "82402", "status": "", "price_sqm": 4613, "query": "Seeshaupt (82402), Deutschland"}, {"id": 50, "mode": "Kauf", "type": "Wohnung zum Kauf", "price": 249000, "rooms": 2.0, "sqm": 55.0, "location": "Westerham, Feldkirchen-Westerham (83620)", "postcode": "83620", "status": "", "price_sqm": 4527, "query": "Westerham, Feldkirchen-Westerham (83620), Deutschland"}, {"id": 51, "mode": "Kauf", "type": "Studio zum Kauf", "price": 155000, "rooms": 1.0, "sqm": 45.3, "location": "Kochel, Kochel am See (82431)", "postcode": "82431", "status": "", "price_sqm": 3424, "query": "Kochel, Kochel am See (82431), Deutschland"}, {"id": 52, "mode": "Kauf", "type": "Wohnung zum Kauf", "price": 149000, "rooms": 1.5, "sqm": 33.5, "location": "Sachrang, Aschau im Chiemgau / Sachrang (83229)", "postcode": "83229", "status": "", "price_sqm": 4448, "query": "Sachrang, Aschau im Chiemgau / Sachrang (83229), Deutschland"}, {"id": 53, "mode": "Kauf", "type": "Doppelhaushälfte zum Kauf", "price": 475000, "rooms": 8.0, "sqm": 174.0, "location": "Mittermühle, Emmering (83550)", "postcode": "83550", "status": "", "price_sqm": 2730, "query": "Mittermühle, Emmering (83550), Deutschland"}, {"id": 54, "mode": "Kauf", "type": "Wohnung zum Kauf", "price": 490000, "rooms": 2.0, "sqm": 71.0, "location": "Schwanthalerhöhe, München (80339)", "postcode": "80339", "status": "", "price_sqm": 6901, "query": "Schwanthalerhöhe, München (80339), Deutschland"}, {"id": 55, "mode": "Kauf", "type": "Wohnung zum Kauf", "price": 585000, "rooms": 3.0, "sqm": 80.8, "location": "Schwanthalerhöhe, München (80339)", "postcode": "80339", "status": "", "price_sqm": 7242, "query": "Schwanthalerhöhe, München (80339), Deutschland"}, {"id": 56, "mode": "Kauf", "type": "Wohnung zum Kauf", "price": 398000, "rooms": 2.5, "sqm": 53.6, "location": "Schwanthalerhöhe, München (80339)", "postcode": "80339", "status": "", "price_sqm": 7420, "query": "Schwanthalerhöhe, München (80339), Deutschland"}, {"id": 57, "mode": "Kauf", "type": "Wohnung zum Kauf", "price": 199999, "rooms": 2.0, "sqm": 63.0, "location": "Hochfellnstraße 26, Bergen (83346)", "postcode": "83346", "status": "", "price_sqm": 3175, "query": "Hochfellnstraße 26, Bergen (83346), Deutschland"}, {"id": 58, "mode": "Kauf", "type": "Wohnung zum Kauf", "price": 190000, "rooms": 3.0, "sqm": 98.6, "location": "Inzell (83334)", "postcode": "83334", "status": "", "price_sqm": 1927, "query": "Inzell (83334), Deutschland"}, {"id": 59, "mode": "Kauf", "type": "Wohnung zum Kauf", "price": 188000, "rooms": 2.0, "sqm": 50.0, "location": "Inzell (83334)", "postcode": "83334", "status": "", "price_sqm": 3760, "query": "Inzell (83334), Deutschland"}, {"id": 60, "mode": "Kauf", "type": "Ferienhaus zum Kauf", "price": 230000, "rooms": 3.0, "sqm": 64.0, "location": "Lechbruck, Lechbruck a.See (86983)", "postcode": "86983", "status": "", "price_sqm": 3594, "query": "Lechbruck, Lechbruck a.See (86983), Deutschland"}, {"id": 61, "mode": "Kauf", "type": "Wohnung zum Kauf", "price": 369000, "rooms": 3.0, "sqm": 80.0, "location": "Hausham (83734)", "postcode": "83734", "status": "", "price_sqm": 4613, "query": "Hausham (83734), Deutschland"}, {"id": 62, "mode": "Kauf", "type": "Wohnung zum Kauf", "price": 270000, "rooms": 3.0, "sqm": 70.0, "location": "Eschenlohe (82438)", "postcode": "82438", "status": "", "price_sqm": 3857, "query": "Eschenlohe (82438), Deutschland"}, {"id": 63, "mode": "Kauf", "type": "Wohnung zum Kauf · als Kapitalanlage geeignet", "price": 238500, "rooms": 2.0, "sqm": 55.0, "location": "Hintergschwendt, Aschau im Chiemgau (83229)", "postcode": "83229", "status": "", "price_sqm": 4336, "query": "Hintergschwendt, Aschau im Chiemgau (83229), Deutschland"}, {"id": 64, "mode": "Kauf", "type": "Wohnung zum Kauf", "price": 279000, "rooms": 3.0, "sqm": 84.0, "location": "Kufstein (6330)", "postcode": "6330", "status": "", "price_sqm": 3321, "query": "Kufstein (6330), Österreich"}, {"id": 65, "mode": "Kauf", "type": "Wohnung zum Kauf", "price": 149000, "rooms": 2.0, "sqm": 51.0, "location": "Oberaudorf (83080)", "postcode": "83080", "status": "", "price_sqm": 2922, "query": "Oberaudorf (83080), Deutschland"}, {"id": 66, "mode": "Kauf", "type": "Wohnung zum Kauf", "price": 249000, "rooms": 2.0, "sqm": 42.0, "location": "Oberaudorf (83080)", "postcode": "83080", "status": "", "price_sqm": 5929, "query": "Oberaudorf (83080), Deutschland"}, {"id": 67, "mode": "Kauf", "type": "Wohnung zum Kauf · als Kapitalanlage geeignet", "price": 198000, "rooms": 2.0, "sqm": 53.3, "location": "Oberaudorf (83080)", "postcode": "83080", "status": "", "price_sqm": 3715, "query": "Oberaudorf (83080), Deutschland"}, {"id": 68, "mode": "Kauf", "type": "Haus zum Kauf", "price": 360000, "rooms": 4.0, "sqm": 63.8, "location": "In der Schanz 1, Hard (6971)", "postcode": "6971", "status": "", "price_sqm": 5646, "query": "In der Schanz 1, Hard (6971), Österreich"}, {"id": 69, "mode": "Kauf", "type": "Wohnung zum Kauf", "price": 299000, "rooms": 2.0, "sqm": 66.0, "location": "Schliersee (83727)", "postcode": "83727", "status": "", "price_sqm": 4530, "query": "Schliersee (83727), Deutschland"}, {"id": 70, "mode": "Kauf", "type": "Wohnung zum Kauf", "price": 387000, "rooms": 2.0, "sqm": 75.6, "location": "Schliersee (83727)", "postcode": "83727", "status": "", "price_sqm": 5120, "query": "Schliersee (83727), Deutschland"}];
+const map=L.map('map',{zoomControl:true}).setView([48.7,11.4],7);
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap-Mitwirkende'}).addTo(map);
+const markers=new Map(), favs=new Set(JSON.parse(localStorage.getItem('geo-favs')||'[]'));
+const notes=JSON.parse(localStorage.getItem('geo-notes')||'{}');
+let geocoding=false;
+
+function de(n,d=1){return new Intl.NumberFormat('de-DE',{maximumFractionDigits:d}).format(n)}
+function money(e){return new Intl.NumberFormat('de-DE',{style:'currency',currency:'EUR',maximumFractionDigits:0}).format(e.price)+(e.mode==='Miete'?' kalt':'')}
+function priceColor(e){if(e.mode==='Miete')return e.price<=650?'#2d9a61':e.price<=900?'#e2a323':'#cf4848';return e.price<=150000?'#2d9a61':e.price<=300000?'#e2a323':'#cf4848'}
+function icon(e){return L.divIcon({className:'',html:`<div style="width:24px;height:24px;border-radius:50%;background:${priceColor(e)};border:3px solid white;box-shadow:0 1px 6px #444;display:grid;place-items:center;color:white;font-size:11px;font-weight:800">${e.mode==='Kauf'?'K':'M'}</div>`,iconSize:[24,24],iconAnchor:[12,12]})}
+function googleSearch(q){return 'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(q)}
+function directions(q){return 'https://www.google.com/maps/dir/?api=1&origin='+encodeURIComponent('München')+'&destination='+encodeURIComponent(q)+'&travelmode=driving'}
+function popup(e){
+ const q=e.query||e.location;
+ return `<div class="popup"><h3>${e.location}</h3><div>${e.type}</div><div class="big">${money(e)}</div>
+ <div class="popupgrid"><div>${de(e.sqm)} m²</div><div>${de(e.rooms)} Zimmer</div><div>${e.price_sqm?de(e.price_sqm,2)+' €/m²':'–'}</div><div>${e.postcode}</div></div>
+ <a target="_blank" href="${directions(q)}">🚗 Route und Fahrzeit ab München</a>
+ <a target="_blank" href="${googleSearch(q)}">📍 In Google Maps öffnen</a>
+ <a target="_blank" href="${googleSearch('Bahnhof nahe '+q)}">🚆 Nächster Bahnhof</a>
+ <a target="_blank" href="${googleSearch('Supermarkt nahe '+q)}">🛒 Supermärkte</a>
+ <a target="_blank" href="${googleSearch('Krankenhaus nahe '+q)}">🏥 Krankenhaus</a>
+ <a target="_blank" href="${googleSearch('Bushaltestelle nahe '+q)}">🚌 Busverbindungen</a>
+ <a target="_blank" href="${googleSearch('See oder Wald nahe '+q)}">🌲 Wald oder See</a>
+ <textarea class="note" id="note-${e.id}" placeholder="Eigene Notiz">${notes[e.id]||''}</textarea>
+ <button class="primary save" onclick="saveNote(${e.id})">Notiz speichern</button></div>`
+}
+window.saveNote=function(id){notes[id]=document.getElementById('note-'+id).value;localStorage.setItem('geo-notes',JSON.stringify(notes));alert('Notiz gespeichert.')}
+function toggleFav(id){favs.has(id)?favs.delete(id):favs.add(id);localStorage.setItem('geo-favs',JSON.stringify([...favs]));render()}
+function matches(e){
+ const q=document.getElementById('search').value.toLowerCase().trim();
+ const mode=document.getElementById('mode').value;
+ const fav=document.getElementById('favOnly').value;
+ const rooms=+document.getElementById('rooms').value;
+ const max=+document.getElementById('maxPrice').value||Infinity;
+ const min=+document.getElementById('minSqm').value||0;
+ return (!q||e.location.toLowerCase().includes(q)||e.postcode.includes(q))&&(mode==='all'||e.mode===mode)&&(fav==='all'||favs.has(e.id))&&e.rooms>=rooms&&e.price<=max&&e.sqm>=min;
+}
+function sorted(arr){
+ const s=document.getElementById('sort').value;
+ return arr.sort((a,b)=>s==='priceDesc'?b.price-a.price:s==='sqmDesc'?b.sqm-a.sqm:s==='psqmAsc'?(a.price_sqm||Infinity)-(b.price_sqm||Infinity):a.price-b.price);
+}
+function render(){
+ const list=document.getElementById('list');list.innerHTML='';
+ const items=sorted(data.filter(matches));
+ data.forEach(e=>{const m=markers.get(e.id);if(m){matches(e)?m.addTo(map):map.removeLayer(m)}})
+ items.forEach(e=>{
+  const c=document.createElement('article');c.className='card';
+  c.innerHTML=`<div class="cardhead"><div class="place">${e.location}<span class="pill">${e.mode}</span></div><button class="fav">${favs.has(e.id)?'★':'☆'}</button></div>
+  <div class="meta"><span class="price">${money(e)}</span><br>${de(e.sqm)} m² · ${de(e.rooms)} Zimmer · ${e.price_sqm?de(e.price_sqm,2)+' €/m²':'–'}</div>`;
+  c.querySelector('.fav').onclick=(ev)=>{ev.stopPropagation();toggleFav(e.id)};
+  c.onclick=()=>{const m=markers.get(e.id);if(m){map.setView(m.getLatLng(),14);m.openPopup()}};
+  list.appendChild(c)
+ });
+ document.getElementById('summary').textContent=`${items.length} von ${data.length} Angeboten · ${favs.size} Favoriten`;
+}
+function fit(){const a=[...markers.values()].filter(m=>map.hasLayer(m));if(a.length)map.fitBounds(L.featureGroup(a).getBounds().pad(.12))}
+function add(e,lat,lon,k=0){const ang=k*2.4,r=k?0.0025*Math.ceil(k/5):0;lat+=Math.sin(ang)*r;lon+=Math.cos(ang)*r;const m=L.marker([lat,lon],{icon:icon(e)}).bindPopup(()=>popup(e));markers.set(e.id,m);if(matches(e))m.addTo(map)}
+async function geocodeAll(){
+ if(geocoding)return;geocoding=true;document.getElementById('loading').style.display='block';
+ const cache=JSON.parse(localStorage.getItem('geo-cache-v2')||'{}'), groups={};
+ data.forEach(e=>(groups[e.query]??=[]).push(e));
+ for(const [query,items] of Object.entries(groups)){
+  let coord=cache[query];
+  if(!coord){
+   try{
+    let u='https://nominatim.openstreetmap.org/search?format=json&limit=1&addressdetails=0&q='+encodeURIComponent(query);
+    let r=await fetch(u,{headers:{'Accept-Language':'de'}}), js=await r.json();
+    if(!js.length){let fb=items[0].postcode+(items[0].postcode.length===4?' Österreich':' Deutschland');r=await fetch('https://nominatim.openstreetmap.org/search?format=json&limit=1&q='+encodeURIComponent(fb));js=await r.json()}
+    if(js.length){coord=[+js[0].lat,+js[0].lon];cache[query]=coord;localStorage.setItem('geo-cache-v2',JSON.stringify(cache))}
+   }catch(err){}
+   await new Promise(r=>setTimeout(r,1050));
+  }
+  if(coord)items.forEach((e,k)=>add(e,coord[0],coord[1],k));
+ }
+ document.getElementById('loading').style.display='none';geocoding=false;render();fit();
+}
+document.querySelectorAll('#filters input,#filters select').forEach(x=>x.addEventListener(x.tagName==='INPUT'?'input':'change',render));
+document.getElementById('fit').onclick=fit;
+const legend=L.control({position:'bottomright'});legend.onAdd=()=>{const d=L.DomUtil.create('div','legend');d.innerHTML='<b>Preisfarbe</b><br><span class="dot" style="background:#2d9a61"></span>günstig<br><span class="dot" style="background:#e2a323"></span>mittel<br><span class="dot" style="background:#cf4848"></span>hoch<br>K = Kauf · M = Miete';return d};legend.addTo(map);
+render();geocodeAll();
+</script>
+</body></html>
